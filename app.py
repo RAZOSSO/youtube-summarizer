@@ -102,7 +102,10 @@ with tab_new:
             st.error(f"Claude APIの呼び出しに失敗しました（{e}）")
             st.stop()
 
-        history.save_entry(video_id, title, level, level_label, summary)
+        try:
+            history.save_entry(video_id, title, level, level_label, summary)
+        except Exception as e:
+            st.warning(f"履歴の保存に失敗しました（要約結果は表示されます）: {e}")
 
         st.session_state["summary"] = summary
         st.session_state["video_id"] = video_id
@@ -125,12 +128,17 @@ with tab_new:
         )
 
 with tab_history:
-    entries = history.load_history()
+    try:
+        entries = history.load_history()
+    except Exception as e:
+        entries = None
+        st.error(f"履歴を読み込めませんでした: {e}")
 
-    if not entries:
+    if entries is not None and not entries:
         st.info("まだ要約履歴がありません。「新規要約」タブから作成してください。")
-    else:
-        for i, entry in enumerate(entries):
+    elif entries:
+        for entry in entries:
+            entry_id = entry["id"]
             header = f"{entry['title']}　({entry['level_label']} ｜ {entry['created_at']})"
             with st.expander(header):
                 st.caption(
@@ -141,16 +149,16 @@ with tab_history:
                 st.markdown("**自分のメモ**")
                 memo_value = st.text_area(
                     "自分のメモ",
-                    value=entry.get("memo", ""),
-                    key=f"memo_{i}",
+                    value=entry.get("memo") or "",
+                    key=f"memo_{entry_id}",
                     label_visibility="collapsed",
                     placeholder="気づいたこと、感想などを自由に書けます",
                 )
 
                 col1, col2, col3 = st.columns([1, 1, 1])
                 with col1:
-                    if st.button("メモを保存", key=f"save_memo_{i}"):
-                        history.update_memo(i, memo_value)
+                    if st.button("メモを保存", key=f"save_memo_{entry_id}"):
+                        history.update_memo(entry_id, memo_value)
                         st.toast("メモを保存しました")
                 with col2:
                     memo_text = f"\n\n## 自分のメモ\n{memo_value}" if memo_value else ""
@@ -159,9 +167,9 @@ with tab_history:
                         data=f"# {entry['title']}\n\n{entry['summary']}{memo_text}",
                         file_name=f"{entry['video_id']}_{entry['level']}_summary.md",
                         mime="text/markdown",
-                        key=f"download_{i}",
+                        key=f"download_{entry_id}",
                     )
                 with col3:
-                    if st.button("削除", key=f"delete_{i}"):
-                        history.delete_entry(i)
+                    if st.button("削除", key=f"delete_{entry_id}"):
+                        history.delete_entry(entry_id)
                         st.rerun()

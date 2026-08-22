@@ -1,32 +1,53 @@
-"""要約結果の履歴をJSONファイルに保存・読み込みする。"""
+"""要約結果の履歴をSupabase(PostgreSQL)に保存・読み込みする。"""
 
-import json
-from datetime import datetime
-from pathlib import Path
+import os
 
-HISTORY_PATH = Path(__file__).resolve().parent / "history.json"
+import streamlit as st
+from supabase import Client, create_client
+
+TABLE_NAME = "summaries"
+
+
+def _get_secret(key: str) -> str | None:
+    """環境変数（.env）優先、なければStreamlit Secretsから取得する。"""
+    value = os.environ.get(key)
+    if value:
+        return value
+    try:
+        return st.secrets.get(key)
+    except Exception:
+        return None
+
+
+def get_client() -> Client:
+    url = _get_secret("SUPABASE_URL")
+    key = _get_secret("SUPABASE_KEY")
+    if not url or not key:
+        raise RuntimeError(
+            "SUPABASE_URL / SUPABASE_KEY が設定されていません。"
+            "ローカルなら.env、Streamlit CloudならSecretsに設定してください。"
+        )
+    return create_client(url, key)
 
 
 def load_history() -> list[dict]:
     """保存済みの要約履歴を新しい順で返す。"""
-    if not HISTORY_PATH.exists():
-        return []
-    return json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
-
-
-def _write_history(history: list[dict]) -> None:
-    HISTORY_PATH.write_text(
-        json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8"
+    client = get_client()
+    response = (
+        client.table(TABLE_NAME)
+        .select("*")
+        .order("created_at", desc=True)
+        .execute()
     )
+    return response.data
 
 
 def save_entry(
     video_id: str, title: str, level: str, level_label: str, summary: str
 ) -> None:
-    """新しい要約結果を履歴の先頭に追加する。"""
-    history = load_history()
-    history.insert(
-        0,
+    """新しい要約結果を保存する。"""
+    client = get_client()
+    client.table(TABLE_NAME).insert(
         {
             "video_id": video_id,
             "title": title,
@@ -34,23 +55,17 @@ def save_entry(
             "level_label": level_label,
             "summary": summary,
             "memo": "",
-            "created_at": datetime.now().isoformat(timespec="seconds"),
-        },
-    )
-    _write_history(history)
+        }
+    ).execute()
 
 
-def delete_entry(index: int) -> None:
-    """指定インデックスの履歴を削除する。"""
-    history = load_history()
-    if 0 <= index < len(history):
-        history.pop(index)
-        _write_history(history)
+def delete_entry(entry_id: int) -> None:
+    """指定IDの履歴を削除する。"""
+    client = get_client()
+    client.table(TABLE_NAME).delete().eq("id", entry_id).execute()
 
 
-def update_memo(index: int, memo: str) -> None:
-    """指定インデックスの履歴に自分用メモを保存する。"""
-    history = load_history()
-    if 0 <= index < len(history):
-        history[index]["memo"] = memo
-        _write_history(history)
+def update_memo(entry_id: int, memo: str) -> None:
+    """指定IDの履歴に自分用メモを保存する。"""
+    client = get_client()
+    client.table(TABLE_NAME).update({"memo": memo}).eq("id", entry_id).execute()
