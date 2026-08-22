@@ -26,16 +26,29 @@ st.set_page_config(page_title="YouTube動画 要約", page_icon="📺")
 
 load_dotenv()
 
+
+def get_secret(key: str) -> str | None:
+    """環境変数（.env）優先、なければStreamlit Secretsから取得する。"""
+    value = os.environ.get(key)
+    if value:
+        return value
+    try:
+        return st.secrets.get(key)
+    except Exception:
+        return None
+
+
 st.title("📺 YouTube動画 要約アプリ")
 st.caption("動画の字幕から、章立て・タイムスタンプ付きの要約を作成します。")
 
-anthropic_api_key = os.environ.get("ANTHROPIC_API_KEY")
-youtube_api_key = os.environ.get("YOUTUBE_API_KEY")
+anthropic_api_key = get_secret("ANTHROPIC_API_KEY")
+youtube_api_key = get_secret("YOUTUBE_API_KEY")
 
 if not anthropic_api_key:
     st.error(
         "ANTHROPIC_API_KEYが設定されていません。"
-        ".env ファイルに `ANTHROPIC_API_KEY=あなたのAPIキー` を追記してください。"
+        "ローカルなら .env ファイルに `ANTHROPIC_API_KEY=あなたのAPIキー` を追記、"
+        "Streamlit CloudならSecretsに設定してください。"
     )
     st.stop()
 
